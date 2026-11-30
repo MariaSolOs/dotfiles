@@ -1,0 +1,8 @@
+{
+  "$schema": "https://unpkg.com/oxfmt/configuration_schema.json",
+  "tabWidth": 4,
+  "printWidth": 80,
+  "sortPackageJson": false,
+  "overrides": [{ "files": ["*.json"], "options": { "tabWidth": 2 } }],
+  "ignorePatterns": ["agent/mcp-auth.json"]
+}
