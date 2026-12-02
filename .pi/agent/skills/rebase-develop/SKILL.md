@@ -5,7 +5,7 @@ description: Rebases the current Git branch onto the latest `origin/develop` and
 
 # Rebase onto `develop`
 
-Running this skill counts as explicit permission to run the mutating `git` commands below (`fetch`, `rebase`, `add`, `rebase --continue`). Don't push, force-push, or run any other mutating `git` command unless the user asks.
+Running this skill counts as explicit permission to run the mutating `git` commands below (`fetch`, `rebase`, `add`, `rebase --continue`, and the push in step 5). Don't run any other mutating `git` command unless the user asks.
 
 ## 1. Preflight
 
@@ -20,7 +20,7 @@ Running this skill counts as explicit permission to run the mutating `git` comma
 git fetch origin develop && git rebase origin/develop
 ```
 
-If the rebase finishes cleanly, go to step 5.
+If the rebase finishes cleanly, go to step 4.
 
 ## 3. Resolve conflicts
 
@@ -51,11 +51,25 @@ If the intent of a conflict is genuinely ambiguous (for example both sides rewro
 
 After the rebase completes, run the project's fast checks relevant to the touched files (type-check, lint, compile, targeted tests), following project conventions in `AGENTS.md` or similar. Conflict resolutions that compile on their own can still break against other `develop` changes. Fix problems in the appropriate commit when practical; otherwise report them and ask how the user wants to proceed (amend vs. a follow-up commit).
 
-## 5. Report
+## 5. Force-push
+
+Push only once the rebase is complete and validation passes (or the user has said to push anyway). Never push `develop` itself or any other shared base branch.
+
+- If the branch has an upstream on `origin` (`git rev-parse --abbrev-ref @{u}`), force-push with a lease so you don't overwrite commits someone else pushed:
+
+    ```sh
+    git push --force-with-lease
+    ```
+
+- If the branch has never been pushed, push it and set its upstream: `git push -u origin <branch>`.
+
+If the push is rejected because the lease is stale (the remote branch has commits you don't have), don't retry with `--force`. Stop and ask the user how to proceed.
+
+## 6. Report
 
 Summarize briefly:
 
 - The old and new branch tips, and how many commits were replayed.
 - Each conflicted file and how it was resolved (one line each), calling out any non-obvious decisions.
 - Validation results.
-- A reminder that the branch needs a force push (`git push --force-with-lease`) if it was already pushed. Don't push unless asked.
+- The push result, or why the branch wasn't pushed.
