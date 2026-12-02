@@ -21,7 +21,7 @@ export PYENV_ROOT="$HOME/.pyenv"
 [[ -d $PYENV_ROOT/bin ]] && export PATH="$PYENV_ROOT/bin:$PATH"
 eval "$(pyenv init - zsh)"
 
-# Execute fish if it's not the parent process.
-if ! ps -p $PPID | grep -q fish; then
+# Execute fish if it's not the parent process and we're attached to a terminal.
+if [[ -t 0 && -t 1 ]] && ! ps -p $PPID | grep -q fish; then
   fish
 fi
