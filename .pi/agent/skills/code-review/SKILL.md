@@ -146,6 +146,6 @@ Conformance: Assessed against <source> / Partially assessed: <missing evidence> 
 
 Use `Not assessed: no spec available` only when the user confirmed none exists. For inaccessible evidence, identify the source and the agreed limitation instead. If approval for a limited review is pending, report the blocker rather than a completed conformance assessment.
 
-Keep findings concise and avoid padding with praise or speculative nits. If an assessed axis or subsection has no findings, say `No actionable findings` rather than claiming proof of correctness. Retain the conformance limitation even when independent correctness concerns are reported.
+Keep findings concise and avoid padding with praise or speculative nits. If an assessed axis or subsection has no findings, say `No actionable findings` rather than claiming proof of correctness. Do not list what was checked or what looked fine. At most, add one short clause such as `Each claim in the PR checks out`, never a per-item breakdown. Retain the conformance limitation even when independent correctness concerns are reported.
 
 End with validation limitations and a one-line summary giving the finding count and highest severity separately for Standards and Spec. Within Spec, distinguish requirement findings from independent correctness concerns and retain any partial/not-assessed status. Do not give an overall pass when an axis was not assessed.
