@@ -126,6 +126,7 @@ Do not include a scope statement in the report (the comparison, resolved SHAs, o
 - **Location**: A precise file and line range, preferably in the changed code. For a missing implementation, identify the nearest relevant code or requirement instead of fabricating a location.
 - **Evidence**: The documented rule, spec requirement, or explicitly labeled heuristic / independent correctness concern.
 - **Impact and correction**: A concrete failure scenario or maintenance consequence, followed by a concise suggested fix.
+- **GitHub comment**: A ready-to-post summary of one to three sentences, in a blockquote, that states the problem and the suggested fix. Address the PR author directly and do not repeat the severity label. Use Markdown hyperlinks to the relevant source code, such as the changed lines, the caller showing the failure, or the rule or spec being violated. Make the links GitHub permalinks pinned to the resolved commit SHA (`https://github.com/<owner>/<repo>/blob/<sha>/<path>#L<start>-L<end>`). Get `<owner>/<repo>` from the PR or `git remote get-url origin`. For code that only exists in the working tree or in commits that may not be pushed, use plain `path:line` references and say that links were not generated.
 
 Under `## Spec`, explicitly separate conformance status from correctness findings:
 
