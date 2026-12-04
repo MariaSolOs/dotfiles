@@ -120,9 +120,7 @@ Stop once the agreed scope, relevant requirements, applicable standards, and can
 
 ## 5. Report
 
-Start with a brief scope statement identifying the comparison, whether uncommitted/untracked files were included, the standards/spec sources used, and whether review used isolated reviewers or separate direct passes.
-
-Present separate `## Standards` and `## Spec` sections. Sort by impact within each axis, but do not merge them into a single ranking. For each finding include:
+Do not include a scope statement in the report (the comparison, resolved SHAs, or whether uncommitted/untracked files were included). Present separate `## Standards` and `## Spec` sections. Sort by impact within each axis, but do not merge them into a single ranking. For each finding include:
 
 - **Severity and title**: `High` for material correctness, security, or data-loss risk; `Medium` for meaningful requirement gaps or maintenance costs; `Low` for smaller actionable concerns.
 - **Location**: A precise file and line range, preferably in the changed code. For a missing implementation, identify the nearest relevant code or requirement instead of fabricating a location.
