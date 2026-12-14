@@ -40,10 +40,13 @@ function buildnvim() {
 
     # Clear the previous build.
     local install_dir="$HOME/.nvim"
-    rm -rf "$install_dir"
     make distclean
 
     # Build.
+    make CMAKE_BUILD_TYPE=RelWithDebInfo CMAKE_INSTALL_PREFIX="$install_dir"
+
+    # Replace the previous install.
+    rm -rf "$install_dir"
     make CMAKE_BUILD_TYPE=RelWithDebInfo CMAKE_INSTALL_PREFIX="$install_dir" install
 }
 
