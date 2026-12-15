@@ -2,9 +2,6 @@
 -- Key bindings ported from ~/.config/ghostty/config.
 
 -- Tabs:
-for i = 1, 5 do
-  rex.bind("alt+" .. i, "client.tab.goto", { index = i })
-end
 rex.bind("shift+alt+t", "client.tab.new")
 
 -- Config:
