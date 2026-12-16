@@ -2,7 +2,11 @@ import type {
     ExtensionAPI,
     SessionEntry,
 } from "@earendil-works/pi-coding-agent";
-import { openMarkdownPane, prepareEditorPane } from "../gh-summary/editor.ts";
+import {
+    openMarkdownPane,
+    prepareEditorPane,
+    terminalName,
+} from "../gh-summary/editor.ts";
 
 // Text of the most recent assistant message on the active branch. Messages
 // made only of tool calls or thinking are skipped so the result is the last
@@ -24,7 +28,7 @@ function lastAssistantText(entries: SessionEntry[]): string | undefined {
 export default function nvimMessageExtension(pi: ExtensionAPI) {
     pi.registerCommand("nvim-message", {
         description:
-            "Open the last agent message as raw Markdown in a right-hand Ghostty/neovim pane",
+            "Open the last agent message as raw Markdown in a right-hand Ghostty or Rex neovim pane",
         handler: async (_args, ctx) => {
             const markdown = lastAssistantText(ctx.sessionManager.getBranch());
             if (!markdown) {
@@ -42,15 +46,16 @@ export default function nvimMessageExtension(pi: ExtensionAPI) {
                 return result.stdout;
             };
 
-            // Reuse /gh-summary's Ghostty split (native on macOS, Hyprland
-            // shortcuts on Linux). The pane's wrapper deletes the temporary
-            // copy when nvim exits; nothing is read back, so no handoff.
+            // Reuse /gh-summary's split (Rex CLI inside Rex, otherwise native
+            // Ghostty on macOS or Hyprland shortcuts on Linux). The pane's
+            // wrapper deletes the temporary copy when nvim exits; nothing is
+            // read back, so no handoff.
             try {
                 const pane = await prepareEditorPane(run);
                 await openMarkdownPane(run, pane, markdown, "agent-message");
             } catch (error) {
                 ctx.ui.notify(
-                    `Failed to open Ghostty/neovim: ${(error as Error).message}`,
+                    `Failed to open ${terminalName()}/neovim: ${(error as Error).message}`,
                     "error",
                 );
             }

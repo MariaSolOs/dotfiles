@@ -35,6 +35,9 @@ async function fixture() {
     await mkdir(drafts);
     const previousPath = process.env.PATH;
     const previousTmp = process.env.TMPDIR;
+    const previousRex = process.env.REX_BLOCK;
+    // Tests may run inside Rex; default to the Ghostty/Hyprland launchers.
+    delete process.env.REX_BLOCK;
     // This is a stub executable, not a repository: tests never invoke real git
     // or inspect/mutate the user's special bare/sparse configuration checkout.
     await writeFile(
@@ -105,6 +108,8 @@ esac
             else process.env.PATH = previousPath;
             if (previousTmp === undefined) delete process.env.TMPDIR;
             else process.env.TMPDIR = previousTmp;
+            if (previousRex === undefined) delete process.env.REX_BLOCK;
+            else process.env.REX_BLOCK = previousRex;
             await rm(root, { recursive: true, force: true });
         },
     };
@@ -144,7 +149,32 @@ function harness(
                 captured = true;
                 stdout = "pi-pane-id\n";
             } else if (file === "/bin/sh") {
-                stdout = `${nvimPath}\n`;
+                stdout = args[3] === "rex" ? "/fake/rex\n" : `${nvimPath}\n`;
+            } else if (file === "/fake/rex" && args[0] === "block") {
+                assert.equal(modelCalls, 0);
+                assert.deepEqual(args, [
+                    "block",
+                    "inspect",
+                    "block:pi",
+                    "--json",
+                ]);
+                if (failure === "prepare") throw new Error("No Rex pane");
+                captured = true;
+            } else if (file === "/fake/rex") {
+                assert.equal(modelCalls, 1);
+                assert.deepEqual(args.slice(0, 7), [
+                    "split",
+                    "-b",
+                    "block:pi",
+                    "--split=right",
+                    "-c",
+                    args[5],
+                    "--json",
+                ]);
+                assert.match(args.at(-1)!, /--close-pane$/);
+                if (failure === "launch") throw new Error("Split failed");
+                launched = true;
+                stdout = JSON.stringify({ block_ids: ["block:summary"] });
             } else {
                 assert.equal(args[1], OPEN_PANE_SCRIPT);
                 assert.equal(modelCalls, 1);
@@ -304,6 +334,31 @@ test("split failure removes temporary files and recovers Markdown in pi's editor
         assert.match(h.notices.at(-1)!, /Split failed/);
         assert.deepEqual(h.editorTexts, [markdown]);
         assert.deepEqual(await readdir(f.drafts), []);
+    } finally {
+        await f.dispose();
+    }
+});
+
+test("inside Rex, splits pi's own block and closes the reply block on exit", async () => {
+    const f = await fixture();
+    try {
+        process.env.REX_BLOCK = "block:pi";
+        const h = harness(f.root);
+        await h.run();
+        assert.ok(h.launched);
+        assert.ok(h.notices.some((n) => /right-hand Rex\/neovim pane/.test(n)));
+        const [entry] = await readdir(f.drafts);
+        const directory = path.join(f.drafts, entry);
+        assert.equal(
+            await readFile(path.join(directory, "pane-id"), "utf8"),
+            "block:summary\n",
+        );
+        const wrapper = await readFile(
+            path.join(directory, "open-pr-description.sh"),
+            "utf8",
+        );
+        assert.match(wrapper, /'\/fake\/rex' block close "\$reply_id"/);
+        assert.ok(!wrapper.includes("osascript"));
     } finally {
         await f.dispose();
     }

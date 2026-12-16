@@ -21,6 +21,27 @@ export const SOURCE_PANE_SCRIPT = `tell application "Ghostty"
     return id of focused terminal of selected tab of front window
 end tell`;
 
+// Resolve `command` to an absolute path with pi's PATH, so panes launched
+// with a different (login shell) environment still run the same binaries.
+async function resolveExecutable(run: Run, command: string): Promise<string> {
+    const resolved = (
+        await run("/bin/sh", ["-c", 'command -v "$1"', "gh-summary", command])
+    ).trim();
+    if (!path.isAbsolute(resolved))
+        throw new Error(`${command} must resolve to an executable path`);
+    return resolved;
+}
+
+async function resolveNvim(run: Run): Promise<string> {
+    try {
+        return await resolveExecutable(run, process.env.NVIM_BIN || "nvim");
+    } catch {
+        throw new Error(
+            "nvim must resolve to an executable path (or set NVIM_BIN)",
+        );
+    }
+}
+
 export async function checkEditor(run: Run): Promise<{
     nvim: string;
     terminalId: string;
@@ -36,19 +57,29 @@ export async function checkEditor(run: Run): Promise<{
         await run("/usr/bin/osascript", ["-e", SOURCE_PANE_SCRIPT])
     ).trim();
     if (!terminalId) throw new Error("No focused Ghostty pane found");
-    const nvim = (
-        await run("/bin/sh", [
-            "-c",
-            'command -v "$1"',
-            "gh-summary",
-            process.env.NVIM_BIN || "nvim",
-        ])
-    ).trim();
-    if (!path.isAbsolute(nvim))
-        throw new Error(
-            "nvim must resolve to an executable path (or set NVIM_BIN)",
-        );
-    return { nvim, terminalId };
+    return { nvim: await resolveNvim(run), terminalId };
+}
+
+// Rex identifies pi's own pane through $REX_BLOCK, so unlike Ghostty there is
+// no focus snapshot to race: the ID always names the pane pi is running in.
+// Inspect it up front so a stale ID fails before any text is generated.
+export async function checkRexEditor(run: Run): Promise<{
+    nvim: string;
+    rex: string;
+    blockId: string;
+}> {
+    const blockId = process.env.REX_BLOCK;
+    if (!blockId) throw new Error("REX_BLOCK is not set");
+    const rex = await resolveExecutable(run, "rex");
+    await run(rex, ["block", "inspect", blockId, "--json"]);
+    return { nvim: await resolveNvim(run), rex, blockId };
+}
+
+// Prefer Rex whenever pi runs in one of its panes. Rex sets TERM_PROGRAM=rex,
+// but tmux or nested terminals may overwrite it, so rely on REX_BLOCK and
+// only rule it out when the variable has leaked into a Ghostty session.
+export function inRex(env: NodeJS.ProcessEnv = process.env): boolean {
+    return Boolean(env.REX_BLOCK) && env.TERM_PROGRAM !== "ghostty";
 }
 
 // How long a wrapper waits for pi to read the closed draft before deleting it
@@ -115,9 +146,19 @@ export const CLOSE_PANE_SCRIPT = `on run argv
     end tell
 end run`;
 
+// Shell commands that close the reply pane whose ID is in "$reply_id".
+export function ghosttyClosePane(): string {
+    return `/usr/bin/osascript -e ${shellQuote(CLOSE_PANE_SCRIPT)} "$reply_id"`;
+}
+
+export function rexClosePane(rex: string): string {
+    return `${shellQuote(rex)} block close "$reply_id"`;
+}
+
 export async function saveDraft(
     markdown: string,
     nvim: string,
+    closePane: string,
     tempRoot = os.tmpdir(),
     draftName = "pr-description",
     handoff = false,
@@ -135,8 +176,8 @@ set nobackup nowritebackup
 normal! gg
 `;
     // Keep a parent shell alive to clean up after nvim. Ghostty can leave an
-    // exited surface visible (e.g. on abnormal exits), so explicitly close only
-    // the pane returned by split. Wait briefly for its ID if nvim exits before
+    // exited surface visible (e.g. on abnormal exits) and Rex keeps panes whose
+    // program exits quickly, so explicitly close only the pane returned by split. Wait briefly for its ID if nvim exits before
     // openDraft finishes the launch handshake. Standalone script runs just clean up.
     const wrapper = `#!/bin/sh
 managed=\${1:-}
@@ -157,7 +198,7 @@ cleanup() {
     fi
     /bin/rm -rf -- ${shellQuote(directory)}
     if [ -n "$reply_id" ]; then
-        /usr/bin/osascript -e ${shellQuote(CLOSE_PANE_SCRIPT)} "$reply_id" >/dev/null 2>&1
+        ${closePane} >/dev/null 2>&1
     fi
 }
 trap cleanup 0
@@ -223,8 +264,47 @@ export async function openDraft(
     });
 }
 
-// Linux/Hyprland replaces the new pane's shell with this wrapper. macOS uses
-// the native pane launcher instead, including its ID-scoped close/cleanup.
+// Split pi's Rex pane and run the wrapper in the new right-hand pane. Rex
+// starts commands with the login shell's environment, so pass pi's PATH
+// explicitly, like the Ghostty launcher, for nvim and its plugins.
+export async function openRexDraft(
+    run: Run,
+    wrapperPath: string,
+    directory: string,
+    rex: string,
+    blockId: string,
+): Promise<void> {
+    const output = await run(rex, [
+        "split",
+        "-b",
+        blockId,
+        "--split=right",
+        "-c",
+        directory,
+        "--json",
+        "--",
+        "/usr/bin/env",
+        `PATH=${process.env.PATH ?? "/usr/bin:/bin"}`,
+        "/bin/sh",
+        wrapperPath,
+        "--close-pane",
+    ]);
+    let replyId: unknown;
+    try {
+        replyId = JSON.parse(output).block_ids?.[0];
+    } catch {
+        throw new Error(`Unexpected rex split output: ${output.trim()}`);
+    }
+    if (typeof replyId !== "string" || !replyId || replyId === blockId) {
+        throw new Error("Rex did not return a distinct reply pane ID");
+    }
+    await writeFile(path.join(directory, "pane-id"), replyId + "\n", {
+        mode: 0o600,
+    });
+}
+
+// Linux/Hyprland replaces the new pane's shell with this wrapper. macOS
+// Ghostty and Rex use saveDraft instead, including its ID-scoped close/cleanup.
 function linuxWrapperScript(
     vimPath: string,
     directory: string,
@@ -404,21 +484,29 @@ async function openInGhosttyLinux(wrapperPath: string): Promise<void> {
     await sendHyprlandShortcut(",Return");
 }
 
-// Where a Markdown pane will open. macOS snapshots the source Ghostty pane
-// up front; Hyprland can only split whichever window is active at open time.
+// Where a Markdown pane will open. Ghostty on macOS snapshots the focused
+// pane up front, Rex splits pi's own pane ($REX_BLOCK), and Hyprland can only
+// split whichever window is active at open time.
 export type EditorPane =
-    | { platform: "darwin"; nvim: string; terminalId: string }
-    | { platform: "linux" };
+    | { kind: "ghostty"; nvim: string; terminalId: string }
+    | { kind: "rex"; nvim: string; rex: string; blockId: string }
+    | { kind: "hyprland" };
 
 export async function prepareEditorPane(run: Run): Promise<EditorPane> {
+    if (inRex()) return { kind: "rex", ...(await checkRexEditor(run)) };
     if (process.platform === "darwin")
-        return { platform: "darwin", ...(await checkEditor(run)) };
-    if (process.platform === "linux") return { platform: "linux" };
+        return { kind: "ghostty", ...(await checkEditor(run)) };
+    if (process.platform === "linux") return { kind: "hyprland" };
     throw new Error(`Unsupported platform: ${process.platform}`);
 }
 
+// Terminal name for notifications, matching prepareEditorPane's choice.
+export function terminalName(): string {
+    return inRex() ? "Rex" : "Ghostty";
+}
+
 // Write `markdown` to a private temp draft and open it in nvim in a
-// right-hand Ghostty pane. The pane's wrapper owns the draft directory from
+// right-hand terminal pane. The pane's wrapper owns the draft directory from
 // then on and deletes it when nvim exits; `handoff` additionally makes the
 // wrapper wait for waitForDraftClose to read the final draft first. If the
 // pane cannot be opened, the directory is removed before rethrowing.
@@ -431,16 +519,33 @@ export async function openMarkdownPane(
     tempRoot = os.tmpdir(),
 ): Promise<{ draftPath: string; directory: string }> {
     const draft =
-        pane.platform === "darwin"
-            ? await saveDraft(markdown, pane.nvim, tempRoot, draftName, handoff)
-            : await saveLinuxDraft(markdown, tempRoot, draftName, handoff);
+        pane.kind === "hyprland"
+            ? await saveLinuxDraft(markdown, tempRoot, draftName, handoff)
+            : await saveDraft(
+                  markdown,
+                  pane.nvim,
+                  pane.kind === "rex"
+                      ? rexClosePane(pane.rex)
+                      : ghosttyClosePane(),
+                  tempRoot,
+                  draftName,
+                  handoff,
+              );
     try {
-        if (pane.platform === "darwin") {
+        if (pane.kind === "ghostty") {
             await openDraft(
                 run,
                 draft.wrapperPath,
                 draft.directory,
                 pane.terminalId,
+            );
+        } else if (pane.kind === "rex") {
+            await openRexDraft(
+                run,
+                draft.wrapperPath,
+                draft.directory,
+                pane.rex,
+                pane.blockId,
             );
         } else {
             await openInGhosttyLinux(draft.wrapperPath);

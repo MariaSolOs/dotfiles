@@ -11,6 +11,7 @@ import {
     copyToClipboard,
     openMarkdownPane,
     prepareEditorPane,
+    terminalName,
     waitForDraftClose,
     type ClosedDraft,
     type EditorPane,
@@ -945,7 +946,7 @@ export default function ghSummaryExtension(pi: ExtensionAPI) {
 
     pi.registerCommand("gh-summary", {
         description:
-            "Create a GitHub-ready PR title/description from git changes and open it in a right-hand Ghostty/neovim pane. Usage: /gh-summary [--repo <path>] [extra context]",
+            "Create a GitHub-ready PR title/description from git changes and open it in a right-hand Ghostty or Rex neovim pane. Usage: /gh-summary [--repo <path>] [extra context]",
         handler: async (args, ctx) => {
             if (!ctx.model) {
                 ctx.ui.notify("No model selected", "error");
@@ -964,11 +965,11 @@ export default function ghSummaryExtension(pi: ExtensionAPI) {
             let editor: EditorPane;
             try {
                 // Snapshot the source pane before inspecting git or generating
-                // text, so later focus changes cannot redirect the macOS split.
+                // text, so later focus changes cannot redirect the Ghostty split.
                 editor = await prepareEditorPane(runEditor);
             } catch (error) {
                 ctx.ui.notify(
-                    `Cannot prepare Ghostty/neovim: ${(error as Error).message}`,
+                    `Cannot prepare ${terminalName()}/neovim: ${(error as Error).message}`,
                     "error",
                 );
                 return;
@@ -1106,7 +1107,7 @@ export default function ghSummaryExtension(pi: ExtensionAPI) {
                     true,
                 );
                 ctx.ui.notify(
-                    `Opened PR summary in a right-hand Ghostty/neovim pane: ${draftPath}`,
+                    `Opened PR summary in a right-hand ${terminalName()}/neovim pane: ${draftPath}`,
                     "info",
                 );
                 const action =
@@ -1122,7 +1123,7 @@ export default function ghSummaryExtension(pi: ExtensionAPI) {
                 void syncOnClose(ctx, changes, target, directory, draftPath);
             } catch (error) {
                 ctx.ui.notify(
-                    `Failed to open Ghostty/neovim: ${(error as Error).message}`,
+                    `Failed to open ${terminalName()}/neovim: ${(error as Error).message}`,
                     "error",
                 );
                 // openMarkdownPane already removed the draft, so retain the
