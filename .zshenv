@@ -13,8 +13,7 @@ export SHELL_SESSIONS_DISABLE=1
 export MANPAGER='nvim +Man!'
 
 # Set up neovim as the default editor.
-EDITOR="$(which nvim)"
-export EDITOR
+export EDITOR="nvim"
 export VISUAL="$EDITOR"
 
 # Disable Apple's save/restore mechanism.
